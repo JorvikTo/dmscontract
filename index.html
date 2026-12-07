@@ -104,6 +104,80 @@
         .customer-btn.save:hover {
             background: #2980b9;
         }
+        .customer-source-dialog {
+            width: min(520px, calc(100% - 24px));
+            max-height: calc(100dvh - 24px);
+            margin: auto;
+            padding: 0;
+            border: 0;
+            border-radius: 12px;
+            color: #333;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+        }
+        .customer-source-dialog::backdrop {
+            background: rgba(0,0,0,0.55);
+        }
+        .customer-source-dialog form {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            max-height: calc(100dvh - 24px);
+            padding: 20px;
+        }
+        .customer-source-dialog form > :not(.customer-source-options) {
+            flex-shrink: 0;
+        }
+        .customer-source-dialog h2 {
+            color: #2c5282;
+            font-size: 18px;
+        }
+        .customer-source-search {
+            width: 100%;
+            padding: 9px 12px;
+            border: 1px solid #aeb9c5;
+            border-radius: 6px;
+            font: inherit;
+        }
+        .customer-source-options {
+            min-height: 40px;
+            max-height: 320px;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            border: 1px solid #d7dfe7;
+            border-radius: 6px;
+        }
+        .customer-source-option:not([hidden]) {
+            display: flex;
+            align-items: baseline;
+            gap: 10px;
+            padding: 9px 12px;
+            min-height: 40px;
+            cursor: pointer;
+        }
+        .customer-source-option:hover,
+        .customer-source-option:has(input:checked) {
+            background: #eef6fc;
+        }
+        .customer-source-option input {
+            flex-shrink: 0;
+        }
+        .customer-source-option span {
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+        .customer-source-empty {
+            padding: 12px;
+            color: #546475;
+        }
+        .customer-source-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+        .customer-source-actions button:disabled {
+            opacity: 0.5;
+            cursor: default;
+        }
         .tabs {
             display: flex;
             gap: 10px;
@@ -847,7 +921,7 @@
             body {
                 background: white;
             }
-            .header, .customer-bar, .tabs, .btn-group, .instructions, .contract-edit-toolbar, .block-actions, .service-row-actions, .row-actions {
+            .header, .customer-bar, .customer-source-dialog, .tabs, .btn-group, .instructions, .contract-edit-toolbar, .block-actions, .service-row-actions, .row-actions {
                 display: none !important;
             }
             .container {
@@ -898,6 +972,22 @@
             <button class="customer-btn save" onclick="saveCurrentCustomer()">✔ 保存当前方案</button>
         </div>
     </div>
+
+    <dialog id="customerSourceDialog" class="customer-source-dialog" aria-labelledby="customer-source-heading">
+        <form>
+            <h2 id="customer-source-heading">选择方案来源</h2>
+            <input class="customer-source-search" type="search" name="customerSearch" aria-label="搜索客户名称"
+                   placeholder="搜索客户名称" autocomplete="off" autofocus>
+            <div class="customer-source-options" role="group" aria-label="方案来源">
+                <div id="customerSourceOptions"></div>
+                <p id="customerSourceEmpty" class="customer-source-empty" role="status" hidden>没有找到匹配的客户</p>
+            </div>
+            <div class="customer-source-actions">
+                <button class="customer-btn" type="button" onclick="this.closest('dialog').close()">取消</button>
+                <button class="customer-btn add" type="submit">新增客户</button>
+            </div>
+        </form>
+    </dialog>
 
     <div class="container">
         <div class="tabs">
@@ -1260,70 +1350,96 @@
         // 新增客户
         function addCustomer() {
             const name = prompt('请输入客户名称（如：齐齐哈尔云之印）：');
-            if (name && name.trim()) {
-                const id = 'customer_' + Date.now();
-                const title = prompt('请输入计划书标题（如：XX公司全流程计划书）：', name.trim() + '全流程计划书');
-                
-                // 询问是否从现有客户复制方案
-                let copyFromId = null;
-                const customerList = Object.keys(customers).filter(cid => cid !== id);
-                if (customerList.length > 0) {
-                    let copyOptions = '请选择是否从现有客户复制方案：\n\n0 - 使用默认方案（不复制）\n';
-                    customerList.forEach((cid, idx) => {
-                        copyOptions += (idx + 1) + ' - 复制自「' + customers[cid].name + '」\n';
-                    });
-                    const choice = prompt(copyOptions + '\n请输入数字：', '0');
-                    if (choice && parseInt(choice) > 0 && parseInt(choice) <= customerList.length) {
-                        copyFromId = customerList[parseInt(choice) - 1];
-                    }
+            if (!name || !name.trim()) return;
+            const title = prompt('请输入计划书标题（如：XX公司全流程计划书）：', name.trim() + '全流程计划书');
+            if (title === null) return;
+
+            const dialog = document.getElementById('customerSourceDialog');
+            const form = dialog.querySelector('form');
+            const search = form.elements.customerSearch;
+            const list = document.getElementById('customerSourceOptions');
+            const empty = document.getElementById('customerSourceEmpty');
+            const submit = form.querySelector('button[type="submit"]');
+            const sources = [['', '使用默认方案'], ...Object.entries(customers).map(([id, customer]) => [id, customer.name])];
+            const options = sources.map(([id, sourceName]) => {
+                const row = document.createElement('label');
+                row.className = 'customer-source-option';
+                const radio = document.createElement('input');
+                radio.type = 'radio';
+                radio.name = 'sourceId';
+                radio.value = id;
+                radio.checked = id === '';
+                const text = document.createElement('span');
+                text.textContent = sourceName;
+                row.append(radio, text);
+                return { row, radio, searchName: sourceName.toLowerCase() };
+            });
+            list.replaceChildren(...options.map(option => option.row));
+            search.value = '';
+            empty.hidden = true;
+            submit.disabled = false;
+
+            search.oninput = () => {
+                const query = search.value.trim().toLowerCase();
+                let hasMatch = false;
+                for (const { row, radio, searchName } of options) {
+                    row.hidden = Boolean(query) && (!radio.value || !searchName.includes(query));
+                    if (row.hidden) radio.checked = false;
+                    else hasMatch = true;
                 }
-                
-                customers[id] = {
-                    name: name.trim(),
-                    title: title || name.trim() + '全流程计划书',
-                    subtitle: 'OPS接单及生产管理系统 & Tflow印前自动化系统 - 方案配置明细'
-                };
-                currentCustomerId = id;
-                saveCustomers();
-                renderCustomerSelect();
-                
-                // 加载数据：复制现有客户或使用默认
-                if (copyFromId) {
-                    copyDataFromCustomer(copyFromId);
-                    alert('客户 "' + name.trim() + '" 已添加，并已复制「' + customers[copyFromId].name + '」的方案！');
-                } else {
-                    loadDefaultData();
-                    alert('客户 "' + name.trim() + '" 已添加！');
+                empty.hidden = hasMatch;
+                list.parentElement.scrollTop = 0;
+                submit.disabled = !form.querySelector('input[name="sourceId"]:checked');
+            };
+            search.onkeydown = event => {
+                if (event.key === 'Escape' && !event.isComposing) {
+                    event.preventDefault();
+                    dialog.close();
                 }
-                updateTitleDisplay();
-            }
+            };
+            list.onchange = () => { submit.disabled = false; };
+            form.onsubmit = event => {
+                event.preventDefault();
+                const selected = form.querySelector('input[name="sourceId"]:checked');
+                if (!selected) return;
+                dialog.close();
+                createCustomer(name.trim(), title.trim(), selected.value);
+            };
+            dialog.showModal();
+            list.parentElement.scrollTop = 0;
         }
-        
-        // 从现有客户复制数据
-        function copyDataFromCustomer(sourceId) {
-            const sourcePlans = localStorage.getItem('dms_plans_' + sourceId);
-            const sourceFeatures = localStorage.getItem('dms_features_' + sourceId);
-            const sourceServices = localStorage.getItem('dms_services_' + sourceId);
-            
-            if (sourcePlans) {
-                plans = JSON.parse(sourcePlans);
-            } else {
-                plans = JSON.parse(JSON.stringify(getDefaultPlans()));
+
+        function createCustomer(name, title, sourceId) {
+            const id = 'customer_' + Date.now();
+            if (sourceId) copyDataFromCustomer(sourceId, id);
+
+            customers[id] = {
+                name, title: title || name + '全流程计划书',
+                subtitle: 'OPS接单及生产管理系统 & Tflow印前自动化系统 - 方案配置明细'
+            };
+            currentCustomerId = id;
+            selectedPlanIndex = -1;
+            saveCustomers();
+            renderCustomerSelect();
+            loadCustomerData();
+            updateTitleDisplay();
+            showTab('plan');
+            const copied = sourceId ? '，已复制“' + customers[sourceId].name + '”的方案' : '';
+            alert('客户“' + name + '”已添加' + copied + '。');
+        }
+
+        // 使用客户加载流程读取的独立存储键。
+        function copyDataFromCustomer(sourceId, targetId) {
+            const defaultData = {
+                plans: getDefaultPlans,
+                features: getDefaultFeatures,
+                services: getDefaultServices
+            };
+            for (const [type, getDefault] of Object.entries(defaultData)) {
+                const prefix = 'dms_' + type + '_';
+                const copied = localStorage.getItem(prefix + sourceId) || JSON.stringify(getDefault());
+                localStorage.setItem(prefix + targetId, copied);
             }
-            if (sourceFeatures) {
-                features = JSON.parse(sourceFeatures);
-            } else {
-                features = JSON.parse(JSON.stringify(getDefaultFeatures()));
-            }
-            if (sourceServices) {
-                services = JSON.parse(sourceServices);
-            } else {
-                services = JSON.parse(JSON.stringify(getDefaultServices()));
-            }
-            
-            saveData();
-            renderPlanTable();
-            renderServiceTable();
         }
 
         // 删除客户
